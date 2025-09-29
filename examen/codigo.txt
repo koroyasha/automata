@@ -1,0 +1,653 @@
+# SISTEMA DE GESTIÓN DE BIBLIOTECA - SIMULACIÓN
+# Este código simula un sistema básico de gestión de biblioteca
+"""
+Este es un comentario multi-línea en Python.
+Se puede usar para explicar el propósito del código,
+proporcionar instrucciones o describir la lógica.
+"""
+
+import datetime 
+import random
+import json
+from typing import List, Dict, Optional, Union
+
+class Libro:
+    # Clase que representa un libro en la biblioteca
+    
+    def __init__(self, titulo: str, autor: str, isbn: str, 
+                 año_publicacion: int, genero: str, copias: int = 1):
+        self.titulo = titulo
+        self.autor = autor
+        self.isbn = isbn
+        self.año_publicacion = año_publicacion
+        self.genero = genero
+        self.copias_disponibles = copias
+        self.copias_totales = copias
+        self.fecha_registro = datetime.datetime.now()
+        self.prestamos = 0
+        
+    def prestar(self) -> bool:
+        #Presta una copia del libro si está disponible
+        if self.copias_disponibles > 0:
+            self.copias_disponibles -= 1
+            self.prestamos += 1
+            return True
+        return False
+    
+    def devolver(self) -> bool:
+        #Devuelve una copia del libro
+        if self.copias_disponibles < self.copias_totales:
+            self.copias_disponibles += 1
+            return True
+        return False
+    
+    def __str__(self) -> str:
+        return f"{self.titulo} - {self.autor} ({self.año_publicacion})"
+    
+    def to_dict(self) -> Dict:
+        Convierte el objeto a diccionario para serialización
+        return {
+            'titulo': self.titulo,
+            'autor': self.autor,
+            'isbn': self.isbn,
+            'año_publicacion': self.año_publicacion,
+            'genero': self.genero,
+            'copias_disponibles': self.copias_disponibles,
+            'copias_totales': self.copias_totales,
+            'fecha_registro': self.fecha_registro.isoformat(),
+            'prestamos': self.prestamos
+        }
+
+class Usuario:
+    # Clase que representa un usuario de la biblioteca
+    
+    def __init__(self, nombre: str, id_usuario: str, email: str, 
+                 telefono: str, tipo: str = "regular"):
+        self.nombre = nombre
+        self.id_usuario = id_usuario
+        self.email = email
+        self.telefono = telefono
+        self.tipo = tipo  # regular, premium, estudiante, profesor
+        self.fecha_registro = datetime.datetime.now()
+        self.libros_prestados = []
+        self.historial_prestamos = []
+        self.multas = 0.0
+        
+    def puede_prestar(self) -> bool:
+        #Verifica si el usuario puede pedir prestado un libro
+        return len(self.libros_prestados) < self.limite_prestamos() and self.multas == 0
+    
+    def limite_prestamos(self) -> int:
+        """Devuelve el límite de préstamos según el tipo de usuario"""
+        limites = {
+            "regular": 3,
+            "estudiante": 5,
+            "profesor": 10,
+            "premium": 7
+        }
+        return limites.get(self.tipo, 3)
+    
+    def agregar_prestamo(self, prestamo: 'Prestamo') -> None:
+        """Agrega un préstamo a la lista actual"""
+        self.libros_prestados.append(prestamo)
+    
+    def devolver_prestamo(self, prestamo: 'Prestamo') -> None:
+        """Marca un préstamo como devuelto"""
+        if prestamo in self.libros_prestados:
+            self.libros_prestados.remove(prestamo)
+            self.historial_prestamos.append(prestamo)
+    
+    def agregar_multa(self, cantidad: float) -> None:
+        """Agrega una multa al usuario"""
+        self.multas += cantidad
+    
+    def pagar_multa(self, cantidad: float) -> bool:
+        """Paga una multa"""
+        if cantidad <= self.multas:
+            self.multas -= cantidad
+            return True
+        return False
+    
+    def __str__(self) -> str:
+        return f"{self.nombre} ({self.id_usuario}) - {self.tipo}"
+    
+    def to_dict(self) -> Dict:
+        """Convierte el objeto a diccionario para serialización"""
+        return {
+            'nombre': self.nombre,
+            'id_usuario': self.id_usuario,
+            'email': self.email,
+            'telefono': self.telefono,
+            'tipo': self.tipo,
+            'fecha_registro': self.fecha_registro.isoformat(),
+            'multas': self.multas
+        }
+
+class Prestamo:
+    """Clase que representa un préstamo de libro"""
+    
+    def __init__(self, libro: Libro, usuario: Usuario, 
+                 dias_prestamo: int = 14):
+        self.libro = libro
+        self.usuario = usuario
+        self.fecha_prestamo = datetime.datetime.now()
+        self.fecha_devolucion_estimada = self.fecha_prestamo + datetime.timedelta(days=dias_prestamo)
+        self.fecha_devolucion_real = None
+        self.estado = "activo"  # activo, devuelto, atrasado
+        self.multa = 0.0
+        
+    def devolver(self) -> None:
+        """Marca el préstamo como devuelto"""
+        self.fecha_devolucion_real = datetime.datetime.now()
+        self.estado = "devuelto"
+        
+        # Calcular multa si hay retraso
+        if self.fecha_devolucion_real > self.fecha_devolucion_estimada:
+            dias_retraso = (self.fecha_devolucion_real - self.fecha_devolucion_estimada).days
+            self.multa = dias_retraso * 2.0  # $2 por día de retraso
+            self.usuario.agregar_multa(self.multa)
+            self.estado = "atrasado"
+    
+    def esta_atrasado(self) -> bool:
+        """Verifica si el préstamo está atrasado"""
+        if self.estado == "activo" and datetime.datetime.now() > self.fecha_devolucion_estimada:
+            self.estado = "atrasado"
+            return True
+        return False
+    
+    def __str__(self) -> str:
+        return f"{self.libro.titulo} -> {self.usuario.nombre} ({self.estado})"
+    
+    def to_dict(self) -> Dict:
+        """Convierte el objeto a diccionario para serialización"""
+        return {
+            'libro_titulo': self.libro.titulo,
+            'usuario_id': self.usuario.id_usuario,
+            'fecha_prestamo': self.fecha_prestamo.isoformat(),
+            'fecha_devolucion_estimada': self.fecha_devolucion_estimada.isoformat(),
+            'fecha_devolucion_real': self.fecha_devolucion_real.isoformat() if self.fecha_devolucion_real else None,
+            'estado': self.estado,
+            'multa': self.multa
+        }
+
+class Biblioteca:
+    """Clase principal que gestiona la biblioteca"""
+    
+    def __init__(self, nombre: str):
+        self.nombre = nombre
+        self.libros: List[Libro] = []
+        self.usuarios: List[Usuario] = []
+        self.prestamos: List[Prestamo] = []
+        self.generos = ["Ficción", "No Ficción", "Ciencia", "Tecnología", 
+                       "Arte", "Historia", "Biografía", "Infantil"]
+        
+    def agregar_libro(self, libro: Libro) -> None:
+        """Agrega un libro a la biblioteca"""
+        self.libros.append(libro)
+        print(f"Libro agregado: {libro.titulo}")
+    
+    def registrar_usuario(self, usuario: Usuario) -> bool:
+        """Registra un nuevo usuario"""
+        # Verificar si el ID ya existe
+        if any(u.id_usuario == usuario.id_usuario for u in self.usuarios):
+            print("Error: ID de usuario ya existe")
+            return False
+        
+        self.usuarios.append(usuario)
+        print(f"Usuario registrado: {usuario.nombre}")
+        return True
+    
+    def prestar_libro(self, isbn: str, id_usuario: str) -> Optional[Prestamo]:
+        """Realiza un préstamo de libro"""
+        libro = self.buscar_libro_por_isbn(isbn)
+        usuario = self.buscar_usuario_por_id(id_usuario)
+        
+        if not libro:
+            print("Libro no encontrado")
+            return None
+        
+        if not usuario:
+            print("Usuario no encontrado")
+            return None
+        
+        if not usuario.puede_prestar():
+            print("Usuario no puede prestar más libros o tiene multas pendientes")
+            return None
+        
+        if not libro.prestar():
+            print("No hay copias disponibles de este libro")
+            return None
+        
+        prestamo = Prestamo(libro, usuario)
+        usuario.agregar_prestamo(prestamo)
+        self.prestamos.append(prestamo)
+        
+        print(f"Préstamo realizado: {libro.titulo} a {usuario.nombre}")
+        return prestamo
+    
+    def devolver_libro(self, isbn: str, id_usuario: str) -> bool:
+        """Devuelve un libro prestado"""
+        # Buscar préstamo activo
+        prestamo = None
+        for p in self.prestamos:
+            if (p.libro.isbn == isbn and p.usuario.id_usuario == id_usuario 
+                and p.estado == "activo"):
+                prestamo = p
+                break
+        
+        if not prestamo:
+            print("Préstamo no encontrado")
+            return False
+        
+        # Realizar devolución
+        prestamo.devolver()
+        prestamo.libro.devolver()
+        prestamo.usuario.devolver_prestamo(prestamo)
+        
+        print(f"Libro devuelto: {prestamo.libro.titulo} por {prestamo.usuario.nombre}")
+        if prestamo.multa > 0:
+            print(f"Multa generada: ${prestamo.multa:.2f}")
+        
+        return True
+    
+    def buscar_libro_por_titulo(self, titulo: str) -> List[Libro]:
+        """Busca libros por título"""
+        return [libro for libro in self.libros if titulo.lower() in libro.titulo.lower()]
+    
+    def buscar_libro_por_autor(self, autor: str) -> List[Libro]:
+        """Busca libros por autor"""
+        return [libro for libro in self.libros if autor.lower() in libro.autor.lower()]
+    
+    def buscar_libro_por_isbn(self, isbn: str) -> Optional[Libro]:
+        """Busca un libro por ISBN"""
+        for libro in self.libros:
+            if libro.isbn == isbn:
+                return libro
+        return None
+    
+    def buscar_usuario_por_id(self, id_usuario: str) -> Optional[Usuario]:
+        """Busca un usuario por ID"""
+        for usuario in self.usuarios:
+            if usuario.id_usuario == id_usuario:
+                return usuario
+        return None
+    
+    def generar_reporte_libros(self) -> Dict:
+        """Genera un reporte de los libros"""
+        total_libros = len(self.libros)
+        total_prestamos = sum(libro.prestamos for libro in self.libros)
+        libros_disponibles = sum(libro.copias_disponibles for libro in self.libros)
+        
+        return {
+            'total_libros': total_libros,
+            'total_prestamos': total_prestamos,
+            'libros_disponibles': libros_disponibles,
+            'libros_mas_populares': self._obtener_libros_populares(5)
+        }
+    
+    def _obtener_libros_populares(self, cantidad: int) -> List[Libro]:
+        """Obtiene los libros más populares"""
+        return sorted(self.libros, key=lambda x: x.prestamos, reverse=True)[:cantidad]
+    
+    def guardar_datos(self, archivo: str) -> bool:
+        """Guarda los datos de la biblioteca en un archivo JSON"""
+        try:
+            datos = {
+                'libros': [libro.to_dict() for libro in self.libros],
+                'usuarios': [usuario.to_dict() for usuario in self.usuarios],
+                'prestamos': [prestamo.to_dict() for prestamo in self.prestamos]
+            }
+            
+            with open(archivo, 'w', encoding='utf-8') as f:
+                json.dump(datos, f, indent=2, ensure_ascii=False)
+            
+            print(f"Datos guardados en {archivo}")
+            return True
+            
+        except Exception as e:
+            print(f"Error al guardar datos: {e}")
+            return False
+    
+    def cargar_datos(self, archivo: str) -> bool:
+        """Carga los datos de la biblioteca desde un archivo JSON"""
+        try:
+            with open(archivo, 'r', encoding='utf-8') as f:
+                datos = json.load(f)
+            
+            # Limpiar datos actuales
+            self.libros.clear()
+            self.usuarios.clear()
+            self.prestamos.clear()
+            
+            # Cargar libros
+            for libro_data in datos.get('libros', []):
+                libro = Libro(
+                    titulo=libro_data['titulo'],
+                    autor=libro_data['autor'],
+                    isbn=libro_data['isbn'],
+                    año_publicacion=libro_data['año_publicacion'],
+                    genero=libro_data['genero'],
+                    copias=libro_data['copias_totales']
+                )
+                libro.copias_disponibles = libro_data['copias_disponibles']
+                libro.prestamos = libro_data['prestamos']
+                libro.fecha_registro = datetime.datetime.fromisoformat(libro_data['fecha_registro'])
+                self.libros.append(libro)
+            
+            # Cargar usuarios
+            for usuario_data in datos.get('usuarios', []):
+                usuario = Usuario(
+                    nombre=usuario_data['nombre'],
+                    id_usuario=usuario_data['id_usuario'],
+                    email=usuario_data['email'],
+                    telefono=usuario_data['telefono'],
+                    tipo=usuario_data['tipo']
+                )
+                usuario.fecha_registro = datetime.datetime.fromisoformat(usuario_data['fecha_registro'])
+                usuario.multas = usuario_data['multas']
+                self.usuarios.append(usuario)
+            
+            print(f"Datos cargados desde {archivo}")
+            return True
+            
+        except FileNotFoundError:
+            print("Archivo no encontrado")
+            return False
+        except Exception as e:
+            print(f"Error al cargar datos: {e}")
+            return False
+
+# FUNCIONES DE UTILIDAD Y DEMOSTRACIÓN
+
+def generar_libros_ejemplo() -> List[Libro]:
+    """Genera una lista de libros de ejemplo"""
+    libros = [
+        Libro("Cien años de soledad", "Gabriel García Márquez", "978-8437604947", 
+              1967, "Ficción", 3),
+        Libro("1984", "George Orwell", "978-0451524935", 
+              1949, "Ficción", 2),
+        Libro("El principito", "Antoine de Saint-Exupéry", "978-0156012195", 
+              1943, "Infantil", 4),
+        Libro("Don Quijote de la Mancha", "Miguel de Cervantes", "978-8424115306", 
+              1605, "Ficción", 2),
+        Libro("Breve historia del tiempo", "Stephen Hawking", "978-0553380163", 
+              1988, "Ciencia", 3),
+        Libro("Sapiens", "Yuval Noah Harari", "978-0062316097", 
+              2011, "Historia", 2),
+        Libro("El arte de la guerra", "Sun Tzu", "978-1590302255", 
+              -500, "Historia", 1),
+        Libro("Clean Code", "Robert C. Martin", "978-0132350884", 
+              2008, "Tecnología", 2),
+        Libro("Design Patterns", "Erich Gamma", "978-0201633610", 
+              1994, "Tecnología", 1),
+        Libro("Steve Jobs", "Walter Isaacson", "978-1451648539", 
+              2011, "Biografía", 2)
+    ]
+    return libros
+
+def generar_usuarios_ejemplo() -> List[Usuario]:
+    """Genera una lista de usuarios de ejemplo"""
+    usuarios = [
+        Usuario("Juan Pérez", "JP001", "juan@email.com", "555-1234", "regular"),
+        Usuario("María García", "MG002", "maria@email.com", "555-5678", "estudiante"),
+        Usuario("Carlos López", "CL003", "carlos@email.com", "555-9012", "profesor"),
+        Usuario("Ana Martínez", "AM004", "ana@email.com", "555-3456", "premium"),
+        Usuario("Pedro Rodríguez", "PR005", "pedro@email.com", "555-7890", "regular")
+    ]
+    return usuarios
+
+def demostrar_funcionalidades():
+    """Demuestra las funcionalidades del sistema"""
+    print("=" * 60)
+    print("SISTEMA DE GESTIÓN DE BIBLIOTECA - DEMOSTRACIÓN")
+    print("=" * 60)
+    
+    # Crear biblioteca
+    biblioteca = Biblioteca("Biblioteca Central")
+    
+    # Agregar libros de ejemplo
+    print("\n1. AGREGANDO LIBROS...")
+    for libro in generar_libros_ejemplo():
+        biblioteca.agregar_libro(libro)
+    
+    # Registrar usuarios de ejemplo
+    print("\n2. REGISTRANDO USUARIOS...")
+    for usuario in generar_usuarios_ejemplo():
+        biblioteca.registrar_usuario(usuario)
+    
+    # Realizar préstamos
+    print("\n3. REALIZANDO PRÉSTAMOS...")
+    prestamos = [
+        biblioteca.prestar_libro("978-8437604947", "MG002"),  # María pide Cien años...
+        biblioteca.prestar_libro("978-0451524935", "CL003"),  # Carlos pide 1984
+        biblioteca.prestar_libro("978-0156012195", "JP001"),  # Juan pide El principito
+    ]
+    
+    # Buscar libros
+    print("\n4. BUSCANDO LIBROS...")
+    resultados = biblioteca.buscar_libro_por_autor("Gabriel")
+    print(f"Libros de Gabriel García Márquez: {[str(libro) for libro in resultados]}")
+    
+    # Generar reporte
+    print("\n5. GENERANDO REPORTE...")
+    reporte = biblioteca.generar_reporte_libros()
+    print(f"Total libros: {reporte['total_libros']}")
+    print(f"Total préstamos: {reporte['total_prestamos']}")
+    print(f"Libros disponibles: {reporte['libros_disponibles']}")
+    
+    # Intentar préstamo cuando no hay copias
+    print("\n6. INTENTANDO PRÉSTAMO SIN COPIAS...")
+    biblioteca.prestar_libro("978-1590302255", "PR005")  # El arte de la guerra (solo 1 copia)
+    biblioteca.prestar_libro("978-1590302255", "AM004")  # Debería fallar
+    
+    # Devolver libro
+    print("\n7. DEVOLVIENDO LIBRO...")
+    biblioteca.devolver_libro("978-8437604947", "MG002")
+    
+    # Guardar datos
+    print("\n8. GUARDANDO DATOS...")
+    biblioteca.guardar_datos("biblioteca_data.json")
+    
+    print("\n" + "=" * 60)
+    print("DEMOSTRACIÓN COMPLETADA")
+    print("=" * 60)
+
+def menu_principal():
+    """Menú principal interactivo"""
+    biblioteca = Biblioteca("Mi Biblioteca")
+    
+    while True:
+        print("\n" + "=" * 40)
+        print("SISTEMA DE GESTIÓN DE BIBLIOTECA")
+        print("=" * 40)
+        print("1. Agregar libro")
+        print("2. Registrar usuario")
+        print("3. Prestar libro")
+        print("4. Devolver libro")
+        print("5. Buscar libros")
+        print("6. Ver reportes")
+        print("7. Guardar datos")
+        print("8. Cargar datos")
+        print("9. Salir")
+        print("=" * 40)
+        
+        opcion = input("Seleccione una opción: ").strip()
+        
+        if opcion == "1":
+            print("\n--- AGREGAR LIBRO ---")
+            titulo = input("Título: ")
+            autor = input("Autor: ")
+            isbn = input("ISBN: ")
+            año = int(input("Año publicación: "))
+            genero = input("Género: ")
+            copias = int(input("Copias: "))
+            
+            libro = Libro(titulo, autor, isbn, año, genero, copias)
+            biblioteca.agregar_libro(libro)
+            
+        elif opcion == "2":
+            print("\n--- REGISTRAR USUARIO ---")
+            nombre = input("Nombre: ")
+            id_usuario = input("ID usuario: ")
+            email = input("Email: ")
+            telefono = input("Teléfono: ")
+            tipo = input("Tipo (regular/estudiante/profesor/premium): ")
+            
+            usuario = Usuario(nombre, id_usuario, email, telefono, tipo)
+            if biblioteca.registrar_usuario(usuario):
+                print("Usuario registrado exitosamente")
+            
+        elif opcion == "3":
+            print("\n--- PRESTAR LIBRO ---")
+            isbn = input("ISBN del libro: ")
+            id_usuario = input("ID del usuario: ")
+            
+            prestamo = biblioteca.prestar_libro(isbn, id_usuario)
+            if prestamo:
+                print("Préstamo realizado exitosamente")
+            
+        elif opcion == "4":
+            print("\n--- DEVOLVER LIBRO ---")
+            isbn = input("ISBN del libro: ")
+            id_usuario = input("ID del usuario: ")
+            
+            if biblioteca.devolver_libro(isbn, id_usuario):
+                print("Devolución realizada exitosamente")
+            
+        elif opcion == "5":
+            print("\n--- BUSCAR LIBROS ---")
+            print("1. Por título")
+            print("2. Por autor")
+            print("3. Por ISBN")
+            
+            sub_opcion = input("Seleccione tipo de búsqueda: ").strip()
+            
+            if sub_opcion == "1":
+                titulo = input("Título: ")
+                resultados = biblioteca.buscar_libro_por_titulo(titulo)
+            elif sub_opcion == "2":
+                autor = input("Autor: ")
+                resultados = biblioteca.buscar_libro_por_autor(autor)
+            elif sub_opcion == "3":
+                isbn = input("ISBN: ")
+                libro = biblioteca.buscar_libro_por_isbn(isbn)
+                resultados = [libro] if libro else []
+            else:
+                print("Opción inválida")
+                continue
+            
+            if resultados:
+                print("\nResultados de búsqueda:")
+                for i, libro in enumerate(resultados, 1):
+                    print(f"{i}. {libro} - Disponibles: {libro.copias_disponibles}/{libro.copias_totales}")
+            else:
+                print("No se encontraron resultados")
+            
+        elif opcion == "6":
+            print("\n--- REPORTES ---")
+            reporte = biblioteca.generar_reporte_libros()
+            print(f"Total de libros: {reporte['total_libros']}")
+            print(f"Total de préstamos: {reporte['total_prestamos']}")
+            print(f"Libros disponibles: {reporte['libros_disponibles']}")
+            
+            print("\nLibros más populares:")
+            for i, libro in enumerate(reporte['libros_mas_populares'], 1):
+                print(f"{i}. {libro.titulo} - Préstamos: {libro.prestamos}")
+            
+        elif opcion == "7":
+            archivo = input("Nombre del archivo para guardar: ")
+            if biblioteca.guardar_datos(archivo):
+                print("Datos guardados exitosamente")
+            
+        elif opcion == "8":
+            archivo = input("Nombre del archivo para cargar: ")
+            if biblioteca.cargar_datos(archivo):
+                print("Datos cargados exitosamente")
+            
+        elif opcion == "9":
+            print("¡Gracias por usar el sistema!")
+            break
+            
+        else:
+            print("Opción inválida. Intente nuevamente.")
+
+# FUNCIONES ADICIONALES PARA COMPLETAR LAS 600 LÍNEAS
+
+def calcular_estadisticas_avanzadas(biblioteca: Biblioteca):
+    """Calcula estadísticas avanzadas de la biblioteca"""
+    print("\n--- ESTADÍSTICAS AVANZADAS ---")
+    
+    # Estadísticas por género
+    generos_count = {}
+    for libro in biblioteca.libros:
+        generos_count[libro.genero] = generos_count.get(libro.genero, 0) + 1
+    
+    print("Libros por género:")
+    for genero, count in generos_count.items():
+        print(f"  {genero}: {count} libros")
+    
+    # Usuarios con más préstamos
+    usuarios_prestamos = {}
+    for prestamo in biblioteca.prestamos:
+        usuario_id = prestamo.usuario.id_usuario
+        usuarios_prestamos[usuario_id] = usuarios_prestamos.get(usuario_id, 0) + 1
+    
+    print("\nUsuarios más activos:")
+    for usuario_id, count in sorted(usuarios_prestamos.items(), 
+                                  key=lambda x: x[1], reverse=True)[:3]:
+        usuario = biblioteca.buscar_usuario_por_id(usuario_id)
+        print(f"  {usuario.nombre}: {count} préstamos")
+
+def simular_prestamos_masivos(biblioteca: Biblioteca, num_prestamos: int = 10):
+    """Simula múltiples préstamos para testing"""
+    print(f"\nSimulando {num_prestamos} préstamos...")
+    
+    for _ in range(num_prestamos):
+        # Seleccionar libro y usuario aleatorio
+        if biblioteca.libros and biblioteca.usuarios:
+            libro = random.choice(biblioteca.libros)
+            usuario = random.choice(biblioteca.usuarios)
+            
+            if libro.copias_disponibles > 0 and usuario.puede_prestar():
+                biblioteca.prestar_libro(libro.isbn, usuario.id_usuario)
+
+def limpiar_datos_antiguos(biblioteca: Biblioteca, dias: int = 365):
+    """Limpia préstamos antiguos (simulación)"""
+    fecha_limite = datetime.datetime.now() - datetime.timedelta(days=dias)
+    prestamos_eliminar = []
+    
+    for prestamo in biblioteca.prestamos:
+        if (prestamo.fecha_devolucion_real and 
+            prestamo.fecha_devolucion_real < fecha_limite and
+            prestamo.estado == "devuelto"):
+            prestamos_eliminar.append(prestamo)
+    
+    for prestamo in prestamos_eliminar:
+        biblioteca.prestamos.remove(prestamo)
+    
+    print(f"Eliminados {len(prestamos_eliminar)} préstamos antiguos")
+
+def exportar_reporte_csv(biblioteca: Biblioteca, archivo: str):
+    """Exporta un reporte a CSV (simulación)"""
+    print(f"Exportando reporte a {archivo}...")
+    
+    # Simulación de exportación
+    with open(archivo, 'w', encoding='utf-8') as f:
+        f.write("Título,Autor,ISBN,Género,Préstamos,Disponibles\n")
+        for libro in biblioteca.libros:
+            f.write(f'"{libro.titulo}","{libro.autor}",{libro.isbn},'
+                   f'{libro.genero},{libro.prestamos},{libro.copias_disponibles}\n')
+    
+    print("Exportación completada")
+
+# EJECUCIÓN PRINCIPAL
+if __name__ == "__main__":
+    # Ejecutar demostración
+    demostrar_funcionalidades()
+    
+    # Preguntar si se quiere ejecutar el menú interactivo
+    respuesta = input("\n¿Desea ejecutar el menú interactivo? (s/n): ").strip().lower()
+    if respuesta == 's':
+        menu_principal()
+    else:
+        print("Programa terminado.")
